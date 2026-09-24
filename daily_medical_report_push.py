@@ -83,7 +83,7 @@ FROM (
            0 AS 南院手术量
       FROM zybrxx a join ksmc b on a.ksbh = b.no
      WHERE TRUNC(csrq) = TO_DATE(:report_date, 'YYYY-MM-DD')
-       AND zyh LIKE '%B1%' and b.mc not in ('特需产科一体化中心（北）', '特需产科病区(南)')
+       AND zyh LIKE '%B1%' AND a.ksbh NOT IN ('474', '564')
      GROUP BY TRUNC(csrq)
     UNION ALL
     -- 南院日间手术量
@@ -222,7 +222,7 @@ FROM ZYBRXX a
 JOIN KSMC b ON a.KSBH = b.NO
 WHERE TRUNC(a.CSRQ) = TO_DATE(:report_date, 'YYYY-MM-DD')
   AND a.ZYH LIKE '%B1%'
-  AND b.MC NOT IN ('特需产科一体化中心（北）', '特需产科病区(南)')
+  AND a.KSBH NOT IN ('474', '564')
 """
 
 
@@ -331,7 +331,7 @@ WHERE patient.DATE_OF_BIRTH >= TO_DATE(:report_date, 'YYYY-MM-DD')
   AND TRIM(baby.VISIT_NO) NOT LIKE '-%'
   AND TRIM(baby.VISIT_NO) LIKE '%B1%'
   AND ward.BRANCH_CODE IN ('00', '01')
-  AND dept.NAME NOT IN ('特需产科一体化中心（北）', '特需产科病区(南)')
+  AND baby.DEPT_ID NOT IN (474, 564)
   AND INSTR(NVL(patient.NAME, '~') || NVL(ward.NAME, '~') || NVL(dept.NAME, '~') || NVL(reg_record_emp.NAME, '~'), '测试') = 0
   AND INSTR(NVL(patient.NAME, '~') || NVL(ward.NAME, '~') || NVL(dept.NAME, '~') || NVL(reg_record_emp.NAME, '~'), '考核') = 0
   AND INSTR(NVL(patient.NAME, '~') || NVL(ward.NAME, '~') || NVL(dept.NAME, '~') || NVL(reg_record_emp.NAME, '~'), '演练') = 0
