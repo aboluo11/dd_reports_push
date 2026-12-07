@@ -48,8 +48,8 @@ DINGTALK_ROBOT_CODE = "dingltywmtwpagzinyjz"
 # 钉钉外网访问代理；不需要代理时改成空字符串 ""。
 DINGTALK_PROXY_URL = "socks5h://172.16.4.160:1080"
 
-# 默认接收人 userid。参考 morning_meeting 里“发给自己”的 userid；如需换人用 --userid 覆盖。
-DEFAULT_RECEIVER_USERIDS = "215944441533346540,19303350101213213"
+# 默认接收人 userid（1084 苏迪宇、1066 陈健2、18535 陈鑫）。如需追加用 --userid。
+DEFAULT_RECEIVER_USERIDS = "215944441533346540,19303350101213213,0165243538241230627"
 
 # HIS Oracle 连接配置（参考 /home/cdsw/dev/projects/morning_meeting）
 ORACLE_USER = "HMISW2003"
