@@ -312,6 +312,75 @@ FROM valid_ops
 """
 
 
+NEW_LEVEL4_SURGERY_SQL = r"""
+SELECT COUNT(DISTINCT ops.REQUEST_NO) AS 四级手术
+FROM WDHIS.CIS_OPS_REQUEST ops
+JOIN WDHIS.CIS_IN_PAT_REG reg
+  ON reg.VISIT_ID = ops.REG_ID
+ AND reg.BRANCH_CODE = ops.BRANCH_CODE
+ AND NVL(reg.IS_INVALID, 0) = 0
+JOIN WDHIS.PAT_REGISTER patient
+  ON patient.REG_ID = reg.VISIT_ID
+ AND patient.PAT_ID = reg.PAT_ID
+ AND patient.SOURCE_TYPE = 2
+ AND patient.BRANCH_CODE = reg.BRANCH_CODE
+ AND NVL(patient.IS_INVALID, 0) = 0
+JOIN WDHIS.PUB_WARD ward ON ward.ID = reg.WARD_ID
+JOIN WDHIS.PUB_EMP_INFO surgeon_info
+  ON surgeon_info.ID = ops.SURGEON_DOCTOR
+LEFT JOIN WDHIS.PUB_WARD request_ward ON request_ward.ID = ops.REQ_WARD
+LEFT JOIN WDHIS.PUB_EMP reg_record_emp ON reg_record_emp.ID = reg.REG_EMPID
+LEFT JOIN WDHIS.PUB_EMP input_emp ON input_emp.ID = ops.INPUT_EMPID
+LEFT JOIN WDHIS.PUB_EMP surgeon_emp ON surgeon_emp.ID = ops.SURGEON_DOCTOR
+JOIN WDHIS.CIS_OPS_REQUEST_ITEM item
+  ON item.REQUEST_NO = ops.REQUEST_NO
+ AND item.INVALID_TIME IS NULL
+WHERE ops.SOURCE_TYPE = 2
+  AND ops.STATE IN (40, 50, 60, 80)
+  AND ops.INVALID_TIME IS NULL
+  AND ops.CANCEL_TIME IS NULL
+  AND ops.SURGEON_DOCTOR IS NOT NULL
+  AND ward.BRANCH_CODE IN ('00', '01')
+  AND (
+      item.OPS_NAME LIKE '%腹主动脉%'
+      OR item.OPS_NAME LIKE '%体外循环%'
+      OR ops.DIAG LIKE '%凶险性前置胎盘%'
+  )
+  AND ops.BEGIN_TIME >= TO_DATE(:report_date, 'YYYY-MM-DD')
+  AND ops.BEGIN_TIME < TO_DATE(:report_date, 'YYYY-MM-DD') + 1
+  AND INSTR(
+      NVL(patient.NAME, '~') || NVL(ward.NAME, '~') ||
+      NVL(request_ward.NAME, '~') || NVL(reg_record_emp.NAME, '~') ||
+      NVL(input_emp.NAME, '~') || NVL(surgeon_emp.NAME, '~'),
+      '测试'
+  ) = 0
+  AND INSTR(
+      NVL(patient.NAME, '~') || NVL(ward.NAME, '~') ||
+      NVL(request_ward.NAME, '~') || NVL(reg_record_emp.NAME, '~') ||
+      NVL(input_emp.NAME, '~') || NVL(surgeon_emp.NAME, '~'),
+      '考核'
+  ) = 0
+  AND INSTR(
+      NVL(patient.NAME, '~') || NVL(ward.NAME, '~') ||
+      NVL(request_ward.NAME, '~') || NVL(reg_record_emp.NAME, '~') ||
+      NVL(input_emp.NAME, '~') || NVL(surgeon_emp.NAME, '~'),
+      '演练'
+  ) = 0
+  AND INSTR(
+      UPPER(
+          NVL(patient.NAME, '~') || NVL(ward.NAME, '~') ||
+          NVL(request_ward.NAME, '~') || NVL(reg_record_emp.NAME, '~') ||
+          NVL(input_emp.NAME, '~') || NVL(surgeon_emp.NAME, '~')
+      ),
+      'CESHI'
+  ) = 0
+  AND NVL(reg.REG_EMPID, -1) <> 999
+  AND NVL(reg_record_emp.CODE, '~') <> '999'
+  AND NVL(input_emp.CODE, '~') <> '999'
+  AND NVL(surgeon_emp.CODE, '~') <> '999'
+"""
+
+
 NEW_DELIVERY_EVENTS_SQL = r"""
 SELECT DISTINCT TRIM(baby.VISIT_NO) AS 住院号
 FROM WDHIS.CIS_IN_PAT_REG baby
@@ -709,6 +778,7 @@ def query_report(report_date: str, new_his_dsn: str = DEFAULT_NEW_HIS_DSN) -> di
     report_day = dt.datetime.strptime(report_date, "%Y-%m-%d").date()
     old_surgery: dict[str, Any] = {}
     new_surgery: dict[str, Any] = {}
+    new_level4_surgery: dict[str, Any] = {}
     old_delivery_visits: set[str] = set()
     new_delivery_visits: set[str] = set()
     authoritative_new_visits: set[str] = set()
@@ -733,6 +803,7 @@ def query_report(report_date: str, new_his_dsn: str = DEFAULT_NEW_HIS_DSN) -> di
         log("查询新 HIS 医务科每日上报数据")
         with oracledb.connect(new_his_dsn, disable_oob=True) as conn:
             new_surgery = fetch_one_dict(conn, NEW_SURGERY_METRICS_SQL, report_date)
+            new_level4_surgery = fetch_one_dict(conn, NEW_LEVEL4_SURGERY_SQL, report_date)
             new_delivery_visits = fetch_visit_no_set(
                 conn,
                 NEW_DELIVERY_EVENTS_SQL,
@@ -755,6 +826,7 @@ def query_report(report_date: str, new_his_dsn: str = DEFAULT_NEW_HIS_DSN) -> di
         surgery_total = to_int(old_surgery.get("手术量"))
         delivery_total = to_int(old_surgery.get("分娩量"))
         day_surgery_total = to_int(old_surgery.get("日间手术量"))
+        level4_surgery_total = 0
     elif report_day == NEW_HIS_DAILY_START:
         surgery_total = (
             to_int(old_surgery.get("手术量"))
@@ -768,10 +840,12 @@ def query_report(report_date: str, new_his_dsn: str = DEFAULT_NEW_HIS_DSN) -> di
             to_int(old_surgery.get("日间手术量"))
             + to_int(new_surgery.get("日间手术量"))
         )
+        level4_surgery_total = to_int(new_level4_surgery.get("四级手术"))
     else:
         surgery_total = to_int(new_surgery.get("手术量"))
         delivery_total = len(new_delivery_visits)
         day_surgery_total = to_int(new_surgery.get("日间手术量"))
+        level4_surgery_total = to_int(new_level4_surgery.get("四级手术"))
 
     outpatient_total = sum(to_int(row.get("门急诊量")) for row in outpatient_rows)
     emergency_total = sum(to_int(row.get("急诊量")) for row in outpatient_rows)
@@ -781,6 +855,7 @@ def query_report(report_date: str, new_his_dsn: str = DEFAULT_NEW_HIS_DSN) -> di
         "手术量": surgery_total,
         "分娩量": delivery_total,
         "日间手术量": day_surgery_total,
+        "四级手术": level4_surgery_total,
         "全院床位使用": to_int(bed_usage.get("全院床位使用")),
         "PICU床位使用": to_int(bed_usage.get("PICU床位使用")),
         "NICU床位使用": to_int(bed_usage.get("NICU床位使用")),
@@ -806,6 +881,7 @@ def build_message(report: dict[str, Any]) -> str:
         f"手术量：{report['手术量']}",
         f"分娩量：{report['分娩量']}",
         f"日间手术量：{report['日间手术量']}",
+        f"四级手术：{report['四级手术']}",
         f"全院床位使用：{report['全院床位使用']}",
         f"PICU床位使用：{report['PICU床位使用']}",
         f"NICU床位使用：{report['NICU床位使用']}",
